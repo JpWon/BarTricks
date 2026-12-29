@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
 
     override fun onPause() {
         super.onPause()
+        canvasView.cancelPendingVolumeTrigger()
         sensorManager?.unregisterListener(this)
     }
 
@@ -92,10 +93,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            canvasView.onVolumeStealthTrigger()
+            if (event == null || event.repeatCount == 0) {
+                canvasView.onVolumeStealthTrigger()
+            }
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            if (event == null || event.repeatCount == 0) {
+                canvasView.onVolumeUpDelayedTrigger()
+            }
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onSensorChanged(event: SensorEvent) {

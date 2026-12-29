@@ -18,11 +18,12 @@ import com.silvereagle.magic.R
 import com.silvereagle.magic.audio.SilverSoundEngine
 import com.silvereagle.magic.config.AppSettings
 import com.silvereagle.magic.config.EntryTriggerMode
-import com.silvereagle.magic.config.ExitGestureMode
 import com.silvereagle.magic.haptics.HapticEngine
 import com.silvereagle.magic.physics.CoinPhysicsEngine
+import com.silvereagle.magic.tricks.DelayedVolumeTriggerController
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -56,6 +57,11 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     private val physics = CoinPhysicsEngine()
     private val soundEngine = SilverSoundEngine()
     private val hapticEngine = HapticEngine(context)
+    private val delayedVolumeController = DelayedVolumeTriggerController { delayMs, action ->
+        val runnable = Runnable { action() }
+        postDelayed(runnable, delayMs)
+        DelayedVolumeTriggerController.Cancellable { removeCallbacks(runnable) }
+    }
 
     private var obverseBitmap: Bitmap? = null
     private var reverseBitmap: Bitmap? = null
@@ -71,6 +77,10 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     // Animations
     private var enterProgress: Float = 0f
     private var exitProgress: Float = 0f
+    private var mysticalEnter: Boolean = false
+    private var mysticalLanded: Boolean = false
+    private var mysticalSettledClinked: Boolean = false
+    private var mysticalRollDir: Float = 1f
     private var exitVelX: Float = 0f
     private var exitVelY: Float = 0f
     private var rippleX: Float = 0f
@@ -159,6 +169,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     fun setCalibrationPreview(active: Boolean) {
         calibrationPreviewActive = active
         if (active) {
+            delayedVolumeController.cancel()
             showFirstLaunchHint = false
             settings.hasCompletedFirstLaunch = true
             updateCoinRadiusFromMm(AppSettings.DEFAULT_SILVER_EAGLE_MM)
@@ -190,9 +201,10 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         }
     }
 
-    /** Called by Volume Down stealth button in MainActivity. */
+    /** Called by Volume Down stealth button in MainActivity (instant appear / exit). */
     fun onVolumeStealthTrigger() {
         if (calibrationPreviewActive) return
+        delayedVolumeController.cancel()
         when (stage) {
             TrickStage.ARMED -> {
                 if (settings.entryTriggerMode == EntryTriggerMode.VOLUME_STEALTH || settings.volumeTriggerAlwaysArmed) {
@@ -206,8 +218,42 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Called by Volume Up button in MainActivity:
+     * - While ARMED: schedules a delayed mystical fade-in + 3-inch drop settle (default 5 seconds).
+     * - While ACTIVE: schedules a delayed instant dimensional pop-out vanish (default 5 seconds).
+     * - Pressing Volume Up again before the delay fires cancels the pending countdown cleanly.
+     */
+    fun onVolumeUpDelayedTrigger() {
+        if (calibrationPreviewActive) return
+        val allowArmedVolume = settings.entryTriggerMode == EntryTriggerMode.VOLUME_STEALTH || settings.volumeTriggerAlwaysArmed
+        delayedVolumeController.onVolumeUpPressed(
+            isArmed = stage == TrickStage.ARMED && allowArmedVolume,
+            isActive = stage == TrickStage.ACTIVE,
+            delayMs = settings.volumeUpDelayMs.toLong(),
+            onAppear = {
+                if (!calibrationPreviewActive && stage == TrickStage.ARMED && width > 0 && height > 0) {
+                    summonCoinNow(width * 0.5f, height * 0.52f, mystical = true)
+                }
+            },
+            onDisappear = {
+                if (!calibrationPreviewActive && stage == TrickStage.ACTIVE) {
+                    triggerInstantPopOutVanish()
+                }
+            }
+        )
+    }
+
+    fun cancelPendingVolumeTrigger() {
+        delayedVolumeController.cancel()
+    }
+
     fun resetToArmed() {
+        delayedVolumeController.cancel()
         stage = TrickStage.ARMED
+        mysticalEnter = false
+        mysticalLanded = false
+        mysticalSettledClinked = false
         isDraggingCoin = false
         isFlipping = false
         rippleProgress = 1f
@@ -215,33 +261,26 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     }
 
     fun releaseResources() {
+        delayedVolumeController.cancel()
         soundEngine.release()
         velocityTracker?.recycle()
         velocityTracker = null
     }
 
+    override fun onDetachedFromWindow() {
+        delayedVolumeController.cancel()
+        super.onDetachedFromWindow()
+    }
+
     private fun summonCoinAt(x: Float, y: Float) {
         if (width <= 0 || height <= 0) return
+        delayedVolumeController.cancel()
         showFirstLaunchHint = false
         settings.hasCompletedFirstLaunch = true
 
         val delayMs = settings.entryDelayMs.toLong()
         val spawnAction = {
-            if (stage == TrickStage.ARMED) {
-                showingHeads = settings.startHeadsUp
-                physics.stageWidth = width.toFloat()
-                physics.stageHeight = height.toFloat()
-                physics.spawnAt(x, y)
-                stage = TrickStage.ENTERING
-                enterProgress = 0f
-                rippleX = physics.x
-                rippleY = physics.y
-                rippleProgress = 0f
-                lastFrameNanos = System.nanoTime()
-                soundEngine.playGlassEntry()
-                hapticEngine.vibrateEntryThud()
-                invalidate()
-            }
+            summonCoinNow(x, y, mystical = false)
         }
 
         if (delayMs > 0L) {
@@ -251,8 +290,34 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         }
     }
 
+    private fun summonCoinNow(x: Float, y: Float, mystical: Boolean) {
+        if (stage != TrickStage.ARMED || width <= 0 || height <= 0) return
+        showFirstLaunchHint = false
+        settings.hasCompletedFirstLaunch = true
+        showingHeads = settings.startHeadsUp
+        physics.stageWidth = width.toFloat()
+        physics.stageHeight = height.toFloat()
+        physics.spawnAt(x, y)
+        stage = TrickStage.ENTERING
+        mysticalEnter = mystical
+        mysticalLanded = false
+        mysticalSettledClinked = false
+        mysticalRollDir = if (gravityX < -0.25f) -1f else 1f
+        enterProgress = 0f
+        rippleX = physics.x
+        rippleY = physics.y
+        rippleProgress = if (mystical) 1f else 0f
+        lastFrameNanos = System.nanoTime()
+        if (!mystical) {
+            soundEngine.playGlassEntry()
+            hapticEngine.vibrateEntryThud()
+        }
+        invalidate()
+    }
+
     private fun triggerExit(vx: Float, vy: Float) {
         if (stage != TrickStage.ACTIVE) return
+        delayedVolumeController.cancel()
         stage = TrickStage.EXITING
         exitProgress = 0f
         exitVelX = vx
@@ -261,6 +326,24 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         isDraggingCoin = false
         soundEngine.playExitRelease()
         hapticEngine.vibrateExitPulse()
+        invalidate()
+    }
+
+    /** Instant dimensional pop-out vanish: one frame the coin is there, the next it's gone. */
+    private fun triggerInstantPopOutVanish() {
+        if (stage != TrickStage.ACTIVE) return
+        delayedVolumeController.cancel()
+        stage = TrickStage.ARMED
+        mysticalEnter = false
+        mysticalLanded = false
+        mysticalSettledClinked = false
+        physics.vx = 0f
+        physics.vy = 0f
+        physics.angularVelocityDeg = 0f
+        rippleProgress = 1f
+        isDraggingCoin = false
+        isFlipping = false
+        hapticEngine.vibrateCoinFlip()
         invalidate()
     }
 
@@ -406,22 +489,11 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                     velocityTracker?.recycle()
                     velocityTracker = null
 
-                    val allowFlickExit = settings.exitGestureMode != ExitGestureMode.POUR_ONLY
-                    val nearBottom = physics.y >= height - physics.radius * 1.5f && throwVy > 1350f
-                    val nearAnyEdgeFlick = settings.exitGestureMode == ExitGestureMode.FLICK_ONLY &&
-                        hypot(throwVx, throwVy) > 2100f &&
-                        (physics.x < physics.radius * 1.4f ||
-                            physics.x > width - physics.radius * 1.4f ||
-                            physics.y < physics.radius * 1.4f ||
-                            physics.y > height - physics.radius * 1.4f)
-
-                    if (allowFlickExit && (nearBottom || nearAnyEdgeFlick)) {
-                        triggerExit(throwVx * 0.7f, max(throwVy, 1200f))
-                    } else {
-                        physics.vx = throwVx * 0.72f
-                        physics.vy = throwVy * 0.72f
-                        physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
-                    }
+                    // Feed flick momentum into physics so exits strictly obey the 4 exact center gates
+                    // and every other border acts as a solid physical bounce wall.
+                    physics.vx = throwVx * 0.72f
+                    physics.vy = throwVy * 0.72f
+                    physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
                 }
             }
         }
@@ -451,21 +523,84 @@ class SilverEagleCanvasView @JvmOverloads constructor(
             }
 
             TrickStage.ENTERING -> {
-                enterProgress = (enterProgress + dt * 4.8f).coerceAtMost(1f)
-                rippleProgress = (rippleProgress + dt * 2.4f).coerceAtMost(1f)
-                // Slight spring overshoot for organic glass pop-in
-                val scale = if (enterProgress < 0.75f) {
-                    val t = enterProgress / 0.75f
-                    0.78f + 0.27f * sin(t * (Math.PI.toFloat() * 0.5f))
+                if (mysticalEnter) {
+                    // ~1.05s total: 0.00..0.42 mystical fade-in & 3-inch drop onto glass,
+                    // 0.42..1.00 realistic side-to-side rim tilt wobble + tiny settle roll to rest.
+                    enterProgress = (enterProgress + dt * 0.95f).coerceAtMost(1f)
+                    val landPoint = 0.42f
+                    if (enterProgress < landPoint) {
+                        val dropT = (enterProgress / landPoint).coerceIn(0f, 1f)
+                        val fadeT = (enterProgress / 0.36f).coerceIn(0f, 1f)
+                        val easedAlpha = fadeT * fadeT * (3f - 2f * fadeT)
+                        // Perspective scale as if dropping from ~3 inches above the glass
+                        val dropScale = 1.22f - 0.22f * (dropT * dropT)
+                        // Slight initial entry tilt before touchdown
+                        val entryTiltX = 1f - 0.08f * (1f - dropT)
+                        drawCoin(
+                            canvas = canvas,
+                            scale = dropScale,
+                            alpha = (easedAlpha * 255f).toInt().coerceIn(0, 255),
+                            tiltScaleX = entryTiltX,
+                            tiltScaleY = 1f,
+                            shadowLiftPx = (1f - dropT) * 26f
+                        )
+                    } else {
+                        if (!mysticalLanded) {
+                            mysticalLanded = true
+                            soundEngine.playGlassEntry()
+                            hapticEngine.vibrateEntryThud()
+                        }
+                        val wobbleT = ((enterProgress - landPoint) / (1f - landPoint)).coerceIn(0f, 1f)
+                        val decay = exp(-4.8 * wobbleT.toDouble()).toFloat()
+                        val phase = wobbleT * Math.PI.toFloat() * 3.5f
+
+                        // Subtle second micro-clink as the coin rim rocks onto the glass
+                        if (!mysticalSettledClinked && wobbleT >= 0.30f) {
+                            mysticalSettledClinked = true
+                            soundEngine.playEdgeClink(0.24f)
+                            hapticEngine.vibrateEdgeClink(0.20f)
+                        }
+
+                        // Side-to-side rim tilt wobble + tiny micro-roll that quickly settles flat
+                        val tiltScaleX = (1f - 0.095f * decay * abs(sin(phase))).coerceIn(0.88f, 1f)
+                        val tiltScaleY = (1f - 0.045f * decay * abs(cos(phase))).coerceIn(0.92f, 1f)
+                        val minX = physics.radius
+                        val maxX = (width - physics.radius).coerceAtLeast(minX)
+                        physics.x = (physics.x + mysticalRollDir * 36f * decay * dt).coerceIn(minX, maxX)
+                        physics.rotationDeg = (physics.rotationDeg + mysticalRollDir * 28f * decay * dt) % 360f
+
+                        drawCoin(
+                            canvas = canvas,
+                            scale = 1f + 0.025f * decay * abs(sin(phase)),
+                            alpha = 255,
+                            tiltScaleX = tiltScaleX,
+                            tiltScaleY = tiltScaleY,
+                            shadowLiftPx = decay * 5f
+                        )
+                    }
                 } else {
-                    val t = (enterProgress - 0.75f) / 0.25f
-                    1.05f - 0.05f * t
+                    enterProgress = (enterProgress + dt * 4.8f).coerceAtMost(1f)
+                    rippleProgress = (rippleProgress + dt * 2.4f).coerceAtMost(1f)
+                    // Slight spring overshoot for organic glass pop-in
+                    val scale = if (enterProgress < 0.75f) {
+                        val t = enterProgress / 0.75f
+                        0.78f + 0.27f * sin(t * (Math.PI.toFloat() * 0.5f))
+                    } else {
+                        val t = (enterProgress - 0.75f) / 0.25f
+                        1.05f - 0.05f * t
+                    }
+                    if (!settings.pureBlackScreen) {
+                        drawGlassRipple(canvas)
+                    }
+                    drawCoin(canvas, scale = scale, alpha = (enterProgress * 255f).toInt().coerceIn(0, 255))
                 }
-                if (!settings.pureBlackScreen) {
-                    drawGlassRipple(canvas)
-                }
-                drawCoin(canvas, scale = scale, alpha = (enterProgress * 255f).toInt().coerceIn(0, 255))
                 if (enterProgress >= 1f) {
+                    mysticalEnter = false
+                    mysticalLanded = false
+                    mysticalSettledClinked = false
+                    physics.vx = 0f
+                    physics.vy = 0f
+                    physics.angularVelocityDeg = 0f
                     stage = TrickStage.ACTIVE
                 }
                 postInvalidateOnAnimation()
@@ -473,22 +608,22 @@ class SilverEagleCanvasView @JvmOverloads constructor(
 
             TrickStage.ACTIVE -> {
                 if (!isDraggingCoin) {
-                    val allowPour = settings.exitGestureMode != ExitGestureMode.FLICK_ONLY
                     val stepResult = physics.step(
                         dtSeconds = dt,
                         accelX = gravityX,
                         accelY = gravityY,
                         tiltSensitivity = settings.gravityWeight,
-                        allowPourOut = allowPour,
+                        allowPourOut = true,
                         sidewaysSensitivity = settings.sidewaysSensitivity,
-                        slipOffAngleDeg = settings.slipOffAngleDeg,
-                        allowSideSlip = allowPour
+                        allowSideSlip = true
                     )
                     if (stepResult.pouredOutBottom) {
                         when (stepResult.exitWall) {
-                            CoinPhysicsEngine.Wall.LEFT -> triggerExit(-max(abs(physics.vx), 1350f), physics.vy * 0.4f)
-                            CoinPhysicsEngine.Wall.RIGHT -> triggerExit(max(abs(physics.vx), 1350f), physics.vy * 0.4f)
-                            else -> triggerExit(physics.vx * 0.5f, max(physics.vy, 1650f))
+                            CoinPhysicsEngine.Wall.TOP -> triggerExit(physics.vx * 0.35f, -max(abs(physics.vy), 1500f))
+                            CoinPhysicsEngine.Wall.BOTTOM -> triggerExit(physics.vx * 0.35f, max(abs(physics.vy), 1500f))
+                            CoinPhysicsEngine.Wall.LEFT -> triggerExit(-max(abs(physics.vx), 1500f), physics.vy * 0.35f)
+                            CoinPhysicsEngine.Wall.RIGHT -> triggerExit(max(abs(physics.vx), 1500f), physics.vy * 0.35f)
+                            null -> triggerExit(physics.vx * 0.35f, max(abs(physics.vy), 1500f))
                         }
                     } else if (stepResult.impacts.isNotEmpty()) {
                         val strongest = stepResult.impacts.maxOf { it.impactSpeedPxPerSec }
@@ -529,13 +664,21 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                 exitProgress = (exitProgress + dt * 3.4f).coerceAtMost(1f)
                 physics.x += exitVelX * dt
                 physics.y += exitVelY * dt
-                exitVelY += (2400f * settings.gravityWeight.coerceIn(0.6f, 2.5f)) * dt
+
+                // Continue accelerating cleanly outward in whichever center-gate direction the coin exited
+                val outBoost = 2000f * settings.gravityWeight.coerceIn(0.6f, 2.5f) * dt
+                if (abs(exitVelX) > abs(exitVelY)) {
+                    exitVelX += if (exitVelX >= 0f) outBoost else -outBoost
+                } else {
+                    exitVelY += if (exitVelY >= 0f) outBoost else -outBoost
+                }
 
                 val alpha = ((1f - exitProgress) * 255f).toInt().coerceIn(0, 255)
                 val scale = (1f - exitProgress * 0.14f).coerceAtLeast(0.8f)
                 drawCoin(canvas, scale = scale, alpha = alpha)
 
                 val offscreen = physics.y - physics.radius > height + 80f ||
+                    physics.y + physics.radius < -80f ||
                     physics.x + physics.radius < -80f ||
                     physics.x - physics.radius > width + 80f
                 if (exitProgress >= 1f || offscreen) {
@@ -558,7 +701,14 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         canvas.drawCircle(rippleX, rippleY, radius, ripplePaint)
     }
 
-    private fun drawCoin(canvas: Canvas, scale: Float, alpha: Int) {
+    private fun drawCoin(
+        canvas: Canvas,
+        scale: Float,
+        alpha: Int,
+        tiltScaleX: Float = 1f,
+        tiltScaleY: Float = 1f,
+        shadowLiftPx: Float = 0f
+    ) {
         val bitmap = if (showingHeads) obverseBitmap else reverseBitmap
         val r = physics.radius * scale
         if (r <= 1f) return
@@ -580,9 +730,9 @@ class SilverEagleCanvasView @JvmOverloads constructor(
 
         // 1. Dynamic soft contact shadow cast opposite the phone tilt onto the live wallpaper
         val shadowShiftX = (-gravityX * 1.9f).coerceIn(-18f, 18f)
-        val shadowShiftY = (10f - gravityY * 1.4f).coerceIn(2f, 24f)
-        val shadowR = r * flipLiftScale * 1.07f
-        val shadowAlpha = (alpha * 0.56f).toInt().coerceIn(0, 165)
+        val shadowShiftY = (10f - gravityY * 1.4f).coerceIn(2f, 24f) + shadowLiftPx
+        val shadowR = r * flipLiftScale * (1.07f + shadowLiftPx * 0.004f)
+        val shadowAlpha = (alpha * 0.56f * (1f - (shadowLiftPx / 45f).coerceIn(0f, 0.5f))).toInt().coerceIn(0, 165)
         shadowPaint.shader = RadialGradient(
             cx + shadowShiftX,
             cy + shadowShiftY,
@@ -597,7 +747,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         )
         canvas.save()
         canvas.translate(cx + shadowShiftX, cy + shadowShiftY)
-        canvas.scale(flipScaleX, 1f)
+        canvas.scale(flipScaleX * tiltScaleX, tiltScaleY)
         canvas.translate(-(cx + shadowShiftX), -(cy + shadowShiftY))
         canvas.drawCircle(cx + shadowShiftX, cy + shadowShiftY, shadowR, shadowPaint)
         canvas.restore()
@@ -606,7 +756,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         canvas.save()
         canvas.translate(cx, cy)
         canvas.rotate(physics.rotationDeg)
-        canvas.scale(flipScaleX * flipLiftScale, flipLiftScale)
+        canvas.scale(flipScaleX * flipLiftScale * tiltScaleX, flipLiftScale * tiltScaleY)
 
         if (bitmap != null) {
             coinPaint.alpha = alpha

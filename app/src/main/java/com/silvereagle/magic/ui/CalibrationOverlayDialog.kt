@@ -18,7 +18,6 @@ import android.widget.Switch
 import android.widget.TextView
 import com.silvereagle.magic.config.AppSettings
 import com.silvereagle.magic.config.EntryTriggerMode
-import com.silvereagle.magic.config.ExitGestureMode
 import com.silvereagle.magic.tricks.TrickRegistry
 import java.util.Locale
 
@@ -74,7 +73,7 @@ class CalibrationOverlayDialog(
             setPadding(0, 0, 0, dp(4))
         }
         val sub = TextView(context).apply {
-            text = "Locked to standard 40.6 mm Silver Eagle. Dial in gravity, sideways response, and slip-off angle."
+            text = "Locked to 40.6 mm Silver Eagle. Exits only at exact Top, Bottom, Left, or Right center — all other borders bounce solidly."
             textSize = 12.5f
             setTextColor(Color.argb(195, 195, 210, 230))
             setPadding(0, 0, 0, dp(10))
@@ -143,32 +142,7 @@ class CalibrationOverlayDialog(
         content.addView(sideLabel)
         content.addView(sideSeek)
 
-        // 3. Slip-Off Angle (22° to 72°, default 40°)
-        val slipLabel = TextView(context).apply {
-            text = formatSlipAngle(settings.slipOffAngleDeg)
-            textSize = 13.5f
-            setTextColor(Color.argb(235, 220, 230, 242))
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val slipSeek = SeekBar(context).apply {
-            max = 50 // 22° .. 72° in 1° steps
-            progress = (settings.slipOffAngleDeg - 22f).toInt().coerceIn(0, 50)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val deg = 22f + progress
-                    settings.slipOffAngleDeg = deg
-                    slipLabel.text = formatSlipAngle(deg)
-                    onSettingsApplied()
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        content.addView(slipLabel)
-        content.addView(slipSeek)
-
-        // 2. Entry Trigger Mode
+        // 3. Entry Trigger Mode
         content.addView(sectionTitle("Entry Trigger (Vanish → Screen)"))
         val entryGroup = RadioGroup(context)
         EntryTriggerMode.entries.forEach { mode ->
@@ -188,25 +162,14 @@ class CalibrationOverlayDialog(
         }
         content.addView(entryGroup)
 
-        // 3. Exit Gesture Mode
-        content.addView(sectionTitle("Exit Trigger (Screen → Hand)"))
-        val exitGroup = RadioGroup(context)
-        ExitGestureMode.entries.forEach { mode ->
-            val rb = RadioButton(context).apply {
-                id = ViewGroup.generateViewId()
-                text = mode.label
-                textSize = 13f
-                setTextColor(Color.WHITE)
-                setPadding(dp(4), dp(5), dp(4), dp(5))
-                isChecked = settings.exitGestureMode == mode
-                setOnClickListener {
-                    settings.exitGestureMode = mode
-                    onSettingsApplied()
-                }
-            }
-            exitGroup.addView(rb)
-        }
-        content.addView(exitGroup)
+        // 4. Exit Gates Info (4 exact edge midpoints only)
+        content.addView(sectionTitle("Exit Gates (Screen → Hand)"))
+        content.addView(TextView(context).apply {
+            text = "Roll or flick through the exact center of Top, Bottom, Left, or Right edge to exit. Every other border bounces solidly like a physical wall."
+            textSize = 12.5f
+            setTextColor(Color.argb(210, 210, 224, 240))
+            setPadding(0, dp(2), 0, dp(6))
+        })
 
         // 4. Starting Coin Face, Audio, Haptics
         content.addView(sectionTitle("Realism & Performance"))
@@ -226,10 +189,35 @@ class CalibrationOverlayDialog(
             settings.hapticsEnabled = it
             onSettingsApplied()
         })
-        content.addView(makeSwitch("Volume Down Stealth Trigger Always Armed", settings.volumeTriggerAlwaysArmed) {
+        content.addView(makeSwitch("Volume Stealth Triggers Always Armed (Down = Instant, Up = Delayed)", settings.volumeTriggerAlwaysArmed) {
             settings.volumeTriggerAlwaysArmed = it
             onSettingsApplied()
         })
+
+        // Volume Up delayed appear/vanish timer (1.0s to 15.0s in 0.5s steps, default 5.0s)
+        val volUpDelayLabel = TextView(context).apply {
+            text = formatVolumeUpDelay(settings.volumeUpDelayMs)
+            textSize = 13.5f
+            setTextColor(Color.argb(235, 220, 230, 242))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val volUpDelaySeek = SeekBar(context).apply {
+            max = 28 // 1.0s .. 15.0s in 0.5s steps
+            progress = ((settings.volumeUpDelayMs - 1000) / 500).coerceIn(0, 28)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val delayMs = 1000 + progress * 500
+                    settings.volumeUpDelayMs = delayMs
+                    volUpDelayLabel.text = formatVolumeUpDelay(delayMs)
+                    onSettingsApplied()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        content.addView(volUpDelayLabel)
+        content.addView(volUpDelaySeek)
 
         // 5. Phase 2 Preview: 15-Trick Slot Architecture
         content.addView(sectionTitle("15-Trick Roster (Phase 2 Ready)"))
@@ -294,6 +282,6 @@ class CalibrationOverlayDialog(
     private fun formatSideways(sens: Float): String =
         String.format(Locale.US, "Sideways Tilt Sensitivity: %.2fx", sens)
 
-    private fun formatSlipAngle(deg: Float): String =
-        String.format(Locale.US, "Edge Slip-Off Angle: %.0f° (Lower = slips off easier)", deg)
+    private fun formatVolumeUpDelay(delayMs: Int): String =
+        String.format(Locale.US, "Volume Up Appear/Vanish Delay: %.1fs", delayMs / 1000f)
 }
