@@ -473,8 +473,44 @@ class SilverEagleCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (isDraggingCoin) {
                     velocityTracker?.addMovement(event)
-                    physics.x = (event.x + dragOffsetX).coerceIn(physics.radius * 0.4f, width - physics.radius * 0.4f)
-                    physics.y = (event.y + dragOffsetY).coerceIn(physics.radius * 0.4f, height - physics.radius * 0.4f)
+                    val targetX = event.x + dragOffsetX
+                    val targetY = (event.y + dragOffsetY).coerceIn(
+                        physics.radius,
+                        (height - physics.radius).coerceAtLeast(physics.radius)
+                    )
+                    physics.y = targetY
+
+                    // When the phone is flat & stationary and the coin is at Left-Middle or Right-Middle,
+                    // let the user physically pull the coin right past the glass bezel out of the screen.
+                    if (physics.canPullOutSide(targetY, gravityX, gravityY)) {
+                        physics.x = targetX.coerceIn(0f, width.toFloat())
+                        val pulledWall = physics.evaluateFlatSidePullExit(
+                            posX = physics.x,
+                            posY = physics.y,
+                            accelX = gravityX,
+                            accelY = gravityY,
+                            isRelease = false
+                        )
+                        if (pulledWall == CoinPhysicsEngine.Wall.LEFT) {
+                            isDraggingCoin = false
+                            velocityTracker?.recycle()
+                            velocityTracker = null
+                            triggerExit(-1650f, 0f)
+                            return
+                        } else if (pulledWall == CoinPhysicsEngine.Wall.RIGHT) {
+                            isDraggingCoin = false
+                            velocityTracker?.recycle()
+                            velocityTracker = null
+                            triggerExit(1650f, 0f)
+                            return
+                        }
+                    } else {
+                        // Tilted on either axis or off-center: clamp strictly inside the solid invisible border
+                        physics.x = targetX.coerceIn(
+                            physics.radius,
+                            (width - physics.radius).coerceAtLeast(physics.radius)
+                        )
+                    }
                     invalidate()
                 }
             }
@@ -489,11 +525,29 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                     velocityTracker?.recycle()
                     velocityTracker = null
 
-                    // Feed flick momentum into physics so exits strictly obey the 4 exact center gates
-                    // and every other border acts as a solid physical bounce wall.
-                    physics.vx = throwVx * 0.72f
-                    physics.vy = throwVy * 0.72f
-                    physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
+                    val pulledWall = physics.evaluateFlatSidePullExit(
+                        posX = physics.x,
+                        posY = physics.y,
+                        accelX = gravityX,
+                        accelY = gravityY,
+                        throwVx = throwVx,
+                        isRelease = true
+                    )
+                    if (pulledWall == CoinPhysicsEngine.Wall.LEFT) {
+                        triggerExit(min(throwVx, -1550f), 0f)
+                    } else if (pulledWall == CoinPhysicsEngine.Wall.RIGHT) {
+                        triggerExit(max(throwVx, 1550f), 0f)
+                    } else {
+                        // Otherwise keep the coin inside physics where all borders bounce solidly
+                        // (unless held near-vertical at Bottom/Top center).
+                        physics.x = physics.x.coerceIn(
+                            physics.radius,
+                            (width - physics.radius).coerceAtLeast(physics.radius)
+                        )
+                        physics.vx = throwVx * 0.72f
+                        physics.vy = throwVy * 0.72f
+                        physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
+                    }
                 }
             }
         }

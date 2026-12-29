@@ -73,7 +73,7 @@ class CalibrationOverlayDialog(
             setPadding(0, 0, 0, dp(4))
         }
         val sub = TextView(context).apply {
-            text = "Locked to 40.6 mm Silver Eagle. Exits only at exact Top, Bottom, Left, or Right center — all other borders bounce solidly."
+            text = "Locked to 40.6 mm Silver Eagle. Tilting bounces off all borders; drop out at near-vertical center or pull out flat at side middle."
             textSize = 12.5f
             setTextColor(Color.argb(195, 195, 210, 230))
             setPadding(0, 0, 0, dp(10))
@@ -162,10 +162,10 @@ class CalibrationOverlayDialog(
         }
         content.addView(entryGroup)
 
-        // 4. Exit Gates Info (4 exact edge midpoints only)
-        content.addView(sectionTitle("Exit Gates (Screen → Hand)"))
+        // 4. Exit Gates Info
+        content.addView(sectionTitle("Exit Physics (Screen → Hand)"))
         content.addView(TextView(context).apply {
-            text = "Roll or flick through the exact center of Top, Bottom, Left, or Right edge to exit. Every other border bounces solidly like a physical wall."
+            text = "• Bottom/Top Center: tilt phone near vertical to drop the coin out.\n• Left/Right Middle: hold phone flat & stationary and pull the coin out with your finger.\n• All other tilts bounce off the borders solidly."
             textSize = 12.5f
             setTextColor(Color.argb(210, 210, 224, 240))
             setPadding(0, dp(2), 0, dp(6))
