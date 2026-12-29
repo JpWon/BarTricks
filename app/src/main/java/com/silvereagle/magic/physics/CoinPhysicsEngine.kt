@@ -45,9 +45,8 @@ class CoinPhysicsEngine {
     /** Minimum impact speed to emit an audible/haptic clink */
     var minClinkSpeedPx: Float = 155f
 
-    /** Tracks how long the phone has been steeply tilted while coin rests at an exit edge */
-    private var bottomPourChargeSec: Float = 0f
-    private var sidePourChargeSec: Float = 0f
+    /** Tracks brief grace period after spawn so a newly entered coin never instantly exits */
+    private var spawnGraceSec: Float = 0f
 
     fun spawnAt(centerX: Float, centerY: Float, initialVx: Float = 0f, initialVy: Float = 0f) {
         x = centerX.coerceIn(radius, (stageWidth - radius).coerceAtLeast(radius))
@@ -55,20 +54,15 @@ class CoinPhysicsEngine {
         vx = initialVx
         vy = initialVy
         angularVelocityDeg = 0f
-        bottomPourChargeSec = 0f
-        sidePourChargeSec = 0f
+        spawnGraceSec = 0.40f
     }
 
     /**
      * Advances simulation by dtSeconds.
      *
-     * @param accelX Screen-space acceleration along X (positive = right), in m/s^2.
-     * @param accelY Screen-space acceleration along Y (positive = down), in m/s^2.
-     * @param tiltSensitivity Overall gravity/tilt multiplier (legacy + heavy gravity weight).
-     * @param allowPourOut Whether steeply tilting past slipOffAngleDeg lets the coin slip off the edge.
-     * @param sidewaysSensitivity Independent multiplier for left/right sideways movement.
-     * @param slipOffAngleDeg Tilt angle in degrees where the coin slips cleanly off the glass.
-     * @param allowSideSlip Whether steep sideways tilts can also slip the coin off left/right edges.
+     * Every border acts as a solid physical invisible barrier EXCEPT the 4 exact edge midpoints:
+     * Top-Center, Bottom-Center, Left-Middle, and Right-Middle. Rolling or tilting outward into
+     * one of those 4 center gates lets the coin slide cleanly off the screen.
      */
     fun step(
         dtSeconds: Float,
@@ -78,10 +72,13 @@ class CoinPhysicsEngine {
         allowPourOut: Boolean,
         sidewaysSensitivity: Float = 1.0f,
         slipOffAngleDeg: Float = 42f,
-        allowSideSlip: Boolean = false
+        allowSideSlip: Boolean = true
     ): StepResult {
         val dt = dtSeconds.coerceIn(0.001f, 0.05f)
         val impacts = mutableListOf<ImpactEvent>()
+        if (spawnGraceSec > 0f) {
+            spawnGraceSec = (spawnGraceSec - dt).coerceAtLeast(0f)
+        }
 
         // Apply subtle static friction deadzone so the coin settles naturally when flat
         val deadzone = 0.22f
@@ -124,81 +121,94 @@ class CoinPhysicsEngine {
         val minY = radius
         val maxY = (stageHeight - radius).coerceAtLeast(radius)
 
-        // Threshold component in m/s^2 for the configured slip-off angle: sin(angle) * g
-        val slipAccelThreshold = (kotlin.math.sin(Math.toRadians(slipOffAngleDeg.coerceIn(20f, 75f).toDouble())).toFloat() * 9.81f)
-        var pouredOut = false
+        val centerX = stageWidth * 0.5f
+        val centerY = stageHeight * 0.5f
+        val horizSpan = (maxX - minX).coerceAtLeast(0f)
+        val vertSpan = (maxY - minY).coerceAtLeast(0f)
+
+        // Tight center-gate half-widths around the exact midpoint of each edge:
+        // hitting dead-center rolls smoothly off; everywhere else bounces off a solid invisible barrier.
+        val topBottomGateHalfW = (horizSpan * 0.18f).coerceIn(
+            minOf(radius * 0.28f, horizSpan * 0.35f),
+            radius * 0.65f
+        )
+        val leftRightGateHalfH = (vertSpan * 0.14f).coerceIn(
+            minOf(radius * 0.30f, vertSpan * 0.35f),
+            radius * 0.60f
+        )
+
+        val canExitNow = allowPourOut && spawnGraceSec <= 0f
+        val minOutwardSpeed = 160f
+        val minOutwardAccel = 2.0f
+
+        var exited = false
         var exitWall: Wall? = null
 
-        // Sideways slip-off detection (when coin hits left/right edge under steep sideways tilt)
-        val atLeftEdge = x <= minX + 2f
-        val atRightEdge = x >= maxX - 2f
-        val steepLeft = allowSideSlip && atLeftEdge && (-accelX * sidewaysSensitivity) >= slipAccelThreshold
-        val steepRight = allowSideSlip && atRightEdge && (accelX * sidewaysSensitivity) >= slipAccelThreshold
-
-        if (allowPourOut && (steepLeft || steepRight)) {
-            sidePourChargeSec += dt
-            if (sidePourChargeSec >= 0.14f || abs(vx) > 750f) {
-                pouredOut = true
-                exitWall = if (steepLeft) Wall.LEFT else Wall.RIGHT
+        // Check Left / Right borders (solid barrier except exact Left-Middle / Right-Middle)
+        if (x < minX) {
+            val inLeftMiddleGate = abs(y - centerY) <= leftRightGateHalfH
+            val pushingOutLeft = (-vx >= minOutwardSpeed) || (-accelX * sidewaysSensitivity >= minOutwardAccel)
+            if (canExitNow && allowSideSlip && inLeftMiddleGate && pushingOutLeft) {
+                exited = true
+                exitWall = Wall.LEFT
+            } else {
+                val speed = abs(vx)
+                x = minX
+                vx = abs(vx) * restitution
+                angularVelocityDeg += vy * 0.04f
+                if (speed >= minClinkSpeedPx) {
+                    impacts += ImpactEvent(Wall.LEFT, speed)
+                }
             }
-        } else {
-            sidePourChargeSec = (sidePourChargeSec - dt * 2.5f).coerceAtLeast(0f)
-        }
-
-        // Left / Right bezels
-        if (!pouredOut && x < minX) {
-            val speed = abs(vx)
-            x = minX
-            vx = abs(vx) * restitution
-            angularVelocityDeg += vy * 0.04f
-            if (speed >= minClinkSpeedPx) {
-                impacts += ImpactEvent(Wall.LEFT, speed)
-            }
-        } else if (!pouredOut && x > maxX) {
-            val speed = abs(vx)
-            x = maxX
-            vx = -abs(vx) * restitution
-            angularVelocityDeg -= vy * 0.04f
-            if (speed >= minClinkSpeedPx) {
-                impacts += ImpactEvent(Wall.RIGHT, speed)
+        } else if (x > maxX) {
+            val inRightMiddleGate = abs(y - centerY) <= leftRightGateHalfH
+            val pushingOutRight = (vx >= minOutwardSpeed) || (accelX * sidewaysSensitivity >= minOutwardAccel)
+            if (canExitNow && allowSideSlip && inRightMiddleGate && pushingOutRight) {
+                exited = true
+                exitWall = Wall.RIGHT
+            } else {
+                val speed = abs(vx)
+                x = maxX
+                vx = -abs(vx) * restitution
+                angularVelocityDeg -= vy * 0.04f
+                if (speed >= minClinkSpeedPx) {
+                    impacts += ImpactEvent(Wall.RIGHT, speed)
+                }
             }
         }
 
-        // Top bezel
-        if (!pouredOut && y < minY) {
-            val speed = abs(vy)
-            y = minY
-            vy = abs(vy) * restitution
-            if (speed >= minClinkSpeedPx) {
-                impacts += ImpactEvent(Wall.TOP, speed)
+        // Check Top / Bottom borders (solid barrier except exact Top-Center / Bottom-Center)
+        if (!exited && y < minY) {
+            val inTopCenterGate = abs(x - centerX) <= topBottomGateHalfW
+            val pushingOutTop = (-vy >= minOutwardSpeed) || (-accelY >= minOutwardAccel)
+            if (canExitNow && inTopCenterGate && pushingOutTop) {
+                exited = true
+                exitWall = Wall.TOP
+            } else {
+                val speed = abs(vy)
+                y = minY
+                vy = abs(vy) * restitution
+                if (speed >= minClinkSpeedPx) {
+                    impacts += ImpactEvent(Wall.TOP, speed)
+                }
             }
-        }
-
-        // Bottom bezel + natural steep pour-out detection
-        val atBottomEdge = y >= maxY - 2f
-        val steepDownTilt = accelY >= slipAccelThreshold
-
-        if (!pouredOut && allowPourOut && atBottomEdge && steepDownTilt) {
-            bottomPourChargeSec += dt
-            // Release quickly once angled past the slip-off threshold or carrying downward momentum
-            if (bottomPourChargeSec >= 0.16f || (vy > 700f && accelY >= slipAccelThreshold * 0.85f)) {
-                pouredOut = true
+        } else if (!exited && y > maxY) {
+            val inBottomCenterGate = abs(x - centerX) <= topBottomGateHalfW
+            val pushingOutBottom = (vy >= minOutwardSpeed) || (accelY >= minOutwardAccel)
+            if (canExitNow && inBottomCenterGate && pushingOutBottom) {
+                exited = true
                 exitWall = Wall.BOTTOM
-            }
-        } else if (!pouredOut) {
-            bottomPourChargeSec = (bottomPourChargeSec - dt * 2.5f).coerceAtLeast(0f)
-        }
-
-        if (!pouredOut && y > maxY) {
-            val speed = abs(vy)
-            y = maxY
-            vy = -abs(vy) * restitution
-            if (speed >= minClinkSpeedPx) {
-                impacts += ImpactEvent(Wall.BOTTOM, speed)
+            } else {
+                val speed = abs(vy)
+                y = maxY
+                vy = -abs(vy) * restitution
+                if (speed >= minClinkSpeedPx) {
+                    impacts += ImpactEvent(Wall.BOTTOM, speed)
+                }
             }
         }
 
-        return StepResult(impacts = impacts, pouredOutBottom = pouredOut, exitWall = exitWall)
+        return StepResult(impacts = impacts, pouredOutBottom = exited, exitWall = exitWall)
     }
 
     fun applyImpulse(impulseVx: Float, impulseVy: Float, spinDegPerSec: Float = 0f) {

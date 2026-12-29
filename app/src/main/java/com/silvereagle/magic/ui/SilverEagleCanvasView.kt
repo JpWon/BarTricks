@@ -18,7 +18,6 @@ import com.silvereagle.magic.R
 import com.silvereagle.magic.audio.SilverSoundEngine
 import com.silvereagle.magic.config.AppSettings
 import com.silvereagle.magic.config.EntryTriggerMode
-import com.silvereagle.magic.config.ExitGestureMode
 import com.silvereagle.magic.haptics.HapticEngine
 import com.silvereagle.magic.physics.CoinPhysicsEngine
 import com.silvereagle.magic.tricks.DelayedVolumeTriggerController
@@ -490,22 +489,11 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                     velocityTracker?.recycle()
                     velocityTracker = null
 
-                    val allowFlickExit = settings.exitGestureMode != ExitGestureMode.POUR_ONLY
-                    val nearBottom = physics.y >= height - physics.radius * 1.5f && throwVy > 1350f
-                    val nearAnyEdgeFlick = settings.exitGestureMode == ExitGestureMode.FLICK_ONLY &&
-                        hypot(throwVx, throwVy) > 2100f &&
-                        (physics.x < physics.radius * 1.4f ||
-                            physics.x > width - physics.radius * 1.4f ||
-                            physics.y < physics.radius * 1.4f ||
-                            physics.y > height - physics.radius * 1.4f)
-
-                    if (allowFlickExit && (nearBottom || nearAnyEdgeFlick)) {
-                        triggerExit(throwVx * 0.7f, max(throwVy, 1200f))
-                    } else {
-                        physics.vx = throwVx * 0.72f
-                        physics.vy = throwVy * 0.72f
-                        physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
-                    }
+                    // Feed flick momentum into physics so exits strictly obey the 4 exact center gates
+                    // and every other border acts as a solid physical bounce wall.
+                    physics.vx = throwVx * 0.72f
+                    physics.vy = throwVy * 0.72f
+                    physics.angularVelocityDeg = (throwVx * 0.08f).coerceIn(-480f, 480f)
                 }
             }
         }
@@ -620,22 +608,22 @@ class SilverEagleCanvasView @JvmOverloads constructor(
 
             TrickStage.ACTIVE -> {
                 if (!isDraggingCoin) {
-                    val allowPour = settings.exitGestureMode != ExitGestureMode.FLICK_ONLY
                     val stepResult = physics.step(
                         dtSeconds = dt,
                         accelX = gravityX,
                         accelY = gravityY,
                         tiltSensitivity = settings.gravityWeight,
-                        allowPourOut = allowPour,
+                        allowPourOut = true,
                         sidewaysSensitivity = settings.sidewaysSensitivity,
-                        slipOffAngleDeg = settings.slipOffAngleDeg,
-                        allowSideSlip = allowPour
+                        allowSideSlip = true
                     )
                     if (stepResult.pouredOutBottom) {
                         when (stepResult.exitWall) {
-                            CoinPhysicsEngine.Wall.LEFT -> triggerExit(-max(abs(physics.vx), 1350f), physics.vy * 0.4f)
-                            CoinPhysicsEngine.Wall.RIGHT -> triggerExit(max(abs(physics.vx), 1350f), physics.vy * 0.4f)
-                            else -> triggerExit(physics.vx * 0.5f, max(physics.vy, 1650f))
+                            CoinPhysicsEngine.Wall.TOP -> triggerExit(physics.vx * 0.35f, -max(abs(physics.vy), 1500f))
+                            CoinPhysicsEngine.Wall.BOTTOM -> triggerExit(physics.vx * 0.35f, max(abs(physics.vy), 1500f))
+                            CoinPhysicsEngine.Wall.LEFT -> triggerExit(-max(abs(physics.vx), 1500f), physics.vy * 0.35f)
+                            CoinPhysicsEngine.Wall.RIGHT -> triggerExit(max(abs(physics.vx), 1500f), physics.vy * 0.35f)
+                            null -> triggerExit(physics.vx * 0.35f, max(abs(physics.vy), 1500f))
                         }
                     } else if (stepResult.impacts.isNotEmpty()) {
                         val strongest = stepResult.impacts.maxOf { it.impactSpeedPxPerSec }
@@ -676,13 +664,21 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                 exitProgress = (exitProgress + dt * 3.4f).coerceAtMost(1f)
                 physics.x += exitVelX * dt
                 physics.y += exitVelY * dt
-                exitVelY += (2400f * settings.gravityWeight.coerceIn(0.6f, 2.5f)) * dt
+
+                // Continue accelerating cleanly outward in whichever center-gate direction the coin exited
+                val outBoost = 2000f * settings.gravityWeight.coerceIn(0.6f, 2.5f) * dt
+                if (abs(exitVelX) > abs(exitVelY)) {
+                    exitVelX += if (exitVelX >= 0f) outBoost else -outBoost
+                } else {
+                    exitVelY += if (exitVelY >= 0f) outBoost else -outBoost
+                }
 
                 val alpha = ((1f - exitProgress) * 255f).toInt().coerceIn(0, 255)
                 val scale = (1f - exitProgress * 0.14f).coerceAtLeast(0.8f)
                 drawCoin(canvas, scale = scale, alpha = alpha)
 
                 val offscreen = physics.y - physics.radius > height + 80f ||
+                    physics.y + physics.radius < -80f ||
                     physics.x + physics.radius < -80f ||
                     physics.x - physics.radius > width + 80f
                 if (exitProgress >= 1f || offscreen) {
