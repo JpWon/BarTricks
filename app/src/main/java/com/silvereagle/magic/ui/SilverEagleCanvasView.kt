@@ -257,9 +257,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         exitProgress = 0f
         exitVelX = vx
         exitVelY = vy
-        rippleX = physics.x
-        rippleY = physics.y
-        rippleProgress = 0f
+        rippleProgress = 1f
         isDraggingCoin = false
         soundEngine.playExitRelease()
         hapticEngine.vibrateExitPulse()
@@ -463,7 +461,9 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                     val t = (enterProgress - 0.75f) / 0.25f
                     1.05f - 0.05f * t
                 }
-                drawGlassRipple(canvas)
+                if (!settings.pureBlackScreen) {
+                    drawGlassRipple(canvas)
+                }
                 drawCoin(canvas, scale = scale, alpha = (enterProgress * 255f).toInt().coerceIn(0, 255))
                 if (enterProgress >= 1f) {
                     stage = TrickStage.ACTIVE
@@ -497,7 +497,9 @@ class SilverEagleCanvasView @JvmOverloads constructor(
 
                 if (rippleProgress < 1f) {
                     rippleProgress = (rippleProgress + dt * 2.2f).coerceAtMost(1f)
-                    drawGlassRipple(canvas)
+                    if (!settings.pureBlackScreen) {
+                        drawGlassRipple(canvas)
+                    }
                 }
 
                 if (isFlipping) {
@@ -518,18 +520,18 @@ class SilverEagleCanvasView @JvmOverloads constructor(
 
             TrickStage.EXITING -> {
                 exitProgress = (exitProgress + dt * 3.2f).coerceAtMost(1f)
-                rippleProgress = (rippleProgress + dt * 2.5f).coerceAtMost(1f)
                 physics.x += exitVelX * dt
                 physics.y += exitVelY * dt
                 exitVelY += 2600f * dt // gravity pulls coin out of the phone
 
-                drawGlassRipple(canvas)
                 val alpha = ((1f - exitProgress) * 255f).toInt().coerceIn(0, 255)
                 val scale = (1f - exitProgress * 0.14f).coerceAtLeast(0.8f)
                 drawCoin(canvas, scale = scale, alpha = alpha)
 
                 if (exitProgress >= 1f || physics.y - physics.radius > height + 80f) {
                     stage = TrickStage.ARMED
+                    rippleProgress = 1f
+                    invalidate()
                 } else {
                     postInvalidateOnAnimation()
                 }
