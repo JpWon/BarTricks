@@ -62,12 +62,19 @@ Performs a close-up bar magic routine with a real **40.6 mm Type 2 American Silv
 
 ---
 
-## 5. Planned Roadmap (Not Yet Implemented — Design in Progress)
-1. **Shake-to-Wake App Flow:** Start with the physical Silver Eagle resting on top of the phone; a deliberate shake wakes/arms the app into Program 1 (`Silver Eagle Into Phone`) with subtle haptic confirmation.
-2. **15 Programmable Trick Slots with Custom Labels:** Expand `TrickRegistry` so each slot (1–15) has a customizable label and triggers its own routine.
-3. **Speech Recognition Trick Router:** Listen for subtle spoken cues (e.g., naming a thought-of card routes directly to Trick 7).
-4. **Companion Coin + Phone Tricks (Slots 2–5):**
-   - Slot 2: Magnetic / Telekinetic Coin
-   - Slot 3: X-Ray / Metal Detector Mode (magnetometer or hidden touch zones)
-   - Slot 4: Digital Coin Melt / Morph
-   - Slot 5: Coin-to-Photo Reveal
+## 5. Planned Roadmap (Not Yet Implemented — Consulted & Ready for Next Phase)
+1. **Shake-to-Wake App Flow (Staging for Program 1):**
+   - Start with the physical 40.6 mm Silver Eagle resting on top of the phone.
+   - A deliberate firm shake wakes/arms Program 1 (`Silver Eagle Into Phone`) with a subtle haptic buzz confirmation (calibrated with a firm threshold so normal pocket/bar walking never false-triggers it).
+2. **Idea #2 — Coin-to-Photo / Selfie Reveal (Social Bar Hook):**
+   - Snap a quick photo of a spectator holding a closed fist or holding their drink, vanish the real Silver Eagle, and reveal the coin composited naturally inside their hand/glass in the photo you just took—also creates a natural reason to text/share the photo.
+3. **Idea #3 — "Which Hand" Silver Scanner (Mind-Reader Hook):**
+   - Spectator hides the Silver Eagle behind their back in one fist and holds both fists out; waving the Samsung over each fist scans for the coin with a radar waveform, sonar ping, and haptic spike.
+   - **Physics Note:** Real `.999` fine silver is diamagnetic (non-magnetic), so build **two modes**:
+     - *Pro Stealth Mode (Zero Gimmick):* Subtle left/right screen-edge thumb touch or volume key triggers the scanner spike on command with 100% reliability.
+     - *Live Magnetometer Mode:* Uses `Sensor.TYPE_MAGNETIC_FIELD` (`µT`) for hands-free automatic detection when paired with a PK ring or magnetic coin gimmick.
+4. **Idea #4 — Coin Melt-to-Contact / Social Closer:**
+   - Spectator rubs the Silver Eagle on the glass and it visibly "melts" into liquid silver that morphs into JP's contact card, phone number, or Instagram handle.
+5. **15 Programmable Trick Slots + Speech Recognition Router:**
+   - Expand `TrickRegistry` so Slots 1–15 each have editable labels and spoken cue triggers (e.g., naming a thought-of card launches Slot 7).
+   - Additional brainstormed slots: Magnetic / Telekinetic Coin, Card/Barcode Marked Deck integrations.
