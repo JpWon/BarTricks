@@ -159,6 +159,10 @@ class CalibrationOverlayDialog(
 
         // 4. Starting Coin Face, Audio, Haptics
         content.addView(sectionTitle("Realism & Performance"))
+        content.addView(makeSwitch("Pure Black 'Screen Off' Background", settings.pureBlackScreen) {
+            settings.pureBlackScreen = it
+            onSettingsApplied()
+        })
         content.addView(makeSwitch("Start Heads-Up (Walking Liberty)", settings.startHeadsUp) {
             settings.startHeadsUp = it
             onSettingsApplied()

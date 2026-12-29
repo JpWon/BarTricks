@@ -87,6 +87,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_ACTIVE_TRICK, 1)
         set(value) = prefs.edit().putInt(KEY_ACTIVE_TRICK, value.coerceIn(1, 15)).apply()
 
+    /** Pure OLED black (#000000) background so the phone looks powered off until the coin appears */
+    var pureBlackScreen: Boolean
+        get() = prefs.getBoolean(KEY_PURE_BLACK_SCREEN, true)
+        set(value) = prefs.edit().putBoolean(KEY_PURE_BLACK_SCREEN, value).apply()
+
     /** Show brief subtle first-run setup hint on launch (auto-dismissed once calibrated) */
     var hasCompletedFirstLaunch: Boolean
         get() = prefs.getBoolean(KEY_FIRST_LAUNCH_DONE, false)
@@ -113,6 +118,7 @@ class AppSettings(context: Context) {
         private const val KEY_ENTRY_DELAY_MS = "entry_delay_ms"
         private const val KEY_VOLUME_ARMED = "volume_always_armed"
         private const val KEY_ACTIVE_TRICK = "active_trick_slot"
+        private const val KEY_PURE_BLACK_SCREEN = "pure_black_screen"
         private const val KEY_FIRST_LAUNCH_DONE = "first_launch_done"
     }
 }

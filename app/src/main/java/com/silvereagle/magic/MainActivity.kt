@@ -41,12 +41,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Ensure the phone's actual wallpaper renders seamlessly behind this activity
-        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        settings = AppSettings(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyBackdropMode()
         enableImmersiveFullscreen()
 
-        settings = AppSettings(this)
         canvasView = SilverEagleCanvasView(this).apply {
             listener = this@MainActivity
         }
@@ -60,6 +59,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
 
     override fun onResume() {
         super.onResume()
+        applyBackdropMode()
         enableImmersiveFullscreen()
         canvasView.applySettings()
 
@@ -138,10 +138,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
             context = this,
             settings = settings,
             onDiameterPreview = { mm -> canvasView.updateCoinRadiusFromMm(mm) },
-            onSettingsApplied = { canvasView.applySettings() },
+            onSettingsApplied = {
+                applyBackdropMode()
+                canvasView.applySettings()
+            },
             onDismissed = {
                 canvasView.setCalibrationPreview(false)
                 canvasView.resetToArmed()
+                applyBackdropMode()
                 enableImmersiveFullscreen()
             }
         ).also { it.show() }
@@ -152,6 +156,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener, SilverEagleCanvas
         if (now - lastSlapMs > 700L) {
             lastSlapMs = now
             canvasView.onSlapImpactDetected()
+        }
+    }
+
+    private fun applyBackdropMode() {
+        if (settings.pureBlackScreen) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawableResource(android.R.color.black)
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawableResource(android.R.color.transparent)
         }
     }
 

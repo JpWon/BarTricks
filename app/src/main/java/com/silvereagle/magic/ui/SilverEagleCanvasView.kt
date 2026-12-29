@@ -129,7 +129,6 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     private val drawMatrix = Matrix()
 
     init {
-        setBackgroundColor(Color.TRANSPARENT)
         isClickable = true
         isFocusable = true
         loadCoinArtwork()
@@ -146,6 +145,11 @@ class SilverEagleCanvasView @JvmOverloads constructor(
     }
 
     fun applySettings() {
+        setBackgroundColor(if (settings.pureBlackScreen) Color.BLACK else Color.TRANSPARENT)
+        if (settings.pureBlackScreen) {
+            // Keep screen 100% pitch black on launch so the phone looks genuinely turned off
+            showFirstLaunchHint = false
+        }
         soundEngine.enabled = settings.soundEnabled
         hapticEngine.enabled = settings.hapticsEnabled
         updateCoinRadiusFromMm(settings.coinDiameterMm)
