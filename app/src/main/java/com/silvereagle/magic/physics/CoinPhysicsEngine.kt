@@ -18,7 +18,8 @@ class CoinPhysicsEngine {
 
     data class StepResult(
         val impacts: List<ImpactEvent>,
-        val pouredOutBottom: Boolean
+        val pouredOutBottom: Boolean,
+        val exitWall: Wall? = if (pouredOutBottom) Wall.BOTTOM else null
     )
 
     var x: Float = 0f
@@ -35,17 +36,18 @@ class CoinPhysicsEngine {
     /** Coefficient of restitution when hitting the phone bezel */
     var restitution: Float = 0.44f
 
-    /** Damping per second when sliding across the glass */
-    var linearDrag: Float = 1.65f
+    /** Damping per second when sliding across the glass (lower = slicker glass) */
+    var linearDrag: Float = 1.10f
 
-    /** Gravity acceleration scale in px/s^2 per m/s^2 */
-    var gravityScalePx: Float = 265f
+    /** Base gravity acceleration scale in px/s^2 per m/s^2 */
+    var gravityScalePx: Float = 420f
 
     /** Minimum impact speed to emit an audible/haptic clink */
     var minClinkSpeedPx: Float = 155f
 
-    /** Tracks how long the phone has been steeply tilted while coin rests at bottom edge */
+    /** Tracks how long the phone has been steeply tilted while coin rests at an exit edge */
     private var bottomPourChargeSec: Float = 0f
+    private var sidePourChargeSec: Float = 0f
 
     fun spawnAt(centerX: Float, centerY: Float, initialVx: Float = 0f, initialVy: Float = 0f) {
         x = centerX.coerceIn(radius, (stageWidth - radius).coerceAtLeast(radius))
@@ -54,6 +56,7 @@ class CoinPhysicsEngine {
         vy = initialVy
         angularVelocityDeg = 0f
         bottomPourChargeSec = 0f
+        sidePourChargeSec = 0f
     }
 
     /**
@@ -61,29 +64,43 @@ class CoinPhysicsEngine {
      *
      * @param accelX Screen-space acceleration along X (positive = right), in m/s^2.
      * @param accelY Screen-space acceleration along Y (positive = down), in m/s^2.
-     * @param tiltSensitivity Multiplier from AppSettings.
-     * @param allowPourOut Whether steeply tilting downward can pour the coin out the bottom edge.
+     * @param tiltSensitivity Overall gravity/tilt multiplier (legacy + heavy gravity weight).
+     * @param allowPourOut Whether steeply tilting past slipOffAngleDeg lets the coin slip off the edge.
+     * @param sidewaysSensitivity Independent multiplier for left/right sideways movement.
+     * @param slipOffAngleDeg Tilt angle in degrees where the coin slips cleanly off the glass.
+     * @param allowSideSlip Whether steep sideways tilts can also slip the coin off left/right edges.
      */
     fun step(
         dtSeconds: Float,
         accelX: Float,
         accelY: Float,
         tiltSensitivity: Float,
-        allowPourOut: Boolean
+        allowPourOut: Boolean,
+        sidewaysSensitivity: Float = 1.0f,
+        slipOffAngleDeg: Float = 42f,
+        allowSideSlip: Boolean = false
     ): StepResult {
         val dt = dtSeconds.coerceIn(0.001f, 0.05f)
         val impacts = mutableListOf<ImpactEvent>()
 
         // Apply subtle static friction deadzone so the coin settles naturally when flat
-        val deadzone = 0.28f
+        val deadzone = 0.22f
         val effectiveAx = if (abs(accelX) < deadzone) 0f else accelX
         val effectiveAy = if (abs(accelY) < deadzone) 0f else accelY
 
-        vx += effectiveAx * gravityScalePx * tiltSensitivity * dt
-        vy += effectiveAy * gravityScalePx * tiltSensitivity * dt
+        // Progressive steep-tilt boost: tilting steeper accelerates the coin more aggressively
+        // just like overcoming static friction on smooth phone glass.
+        val tiltMag = hypot(effectiveAx, effectiveAy)
+        val steepBoost = 1f + ((tiltMag / 9.81f).coerceIn(0f, 1.2f) * 0.65f)
 
-        // Exponential damping
-        val damping = (1f - linearDrag * dt).coerceIn(0.75f, 1f)
+        val axAccel = effectiveAx * gravityScalePx * tiltSensitivity * sidewaysSensitivity * steepBoost
+        val ayAccel = effectiveAy * gravityScalePx * tiltSensitivity * steepBoost
+        vx += axAccel * dt
+        vy += ayAccel * dt
+
+        // Higher gravity weight feels slicker & heavier on glass (slightly less viscous drag)
+        val effectiveDrag = (linearDrag / tiltSensitivity.coerceIn(0.6f, 2.2f)).coerceIn(0.35f, 2.0f)
+        val damping = (1f - effectiveDrag * dt).coerceIn(0.75f, 1f)
         vx *= damping
         vy *= damping
 
@@ -107,8 +124,29 @@ class CoinPhysicsEngine {
         val minY = radius
         val maxY = (stageHeight - radius).coerceAtLeast(radius)
 
+        // Threshold component in m/s^2 for the configured slip-off angle: sin(angle) * g
+        val slipAccelThreshold = (kotlin.math.sin(Math.toRadians(slipOffAngleDeg.coerceIn(20f, 75f).toDouble())).toFloat() * 9.81f)
+        var pouredOut = false
+        var exitWall: Wall? = null
+
+        // Sideways slip-off detection (when coin hits left/right edge under steep sideways tilt)
+        val atLeftEdge = x <= minX + 2f
+        val atRightEdge = x >= maxX - 2f
+        val steepLeft = allowSideSlip && atLeftEdge && (-accelX * sidewaysSensitivity) >= slipAccelThreshold
+        val steepRight = allowSideSlip && atRightEdge && (accelX * sidewaysSensitivity) >= slipAccelThreshold
+
+        if (allowPourOut && (steepLeft || steepRight)) {
+            sidePourChargeSec += dt
+            if (sidePourChargeSec >= 0.14f || abs(vx) > 750f) {
+                pouredOut = true
+                exitWall = if (steepLeft) Wall.LEFT else Wall.RIGHT
+            }
+        } else {
+            sidePourChargeSec = (sidePourChargeSec - dt * 2.5f).coerceAtLeast(0f)
+        }
+
         // Left / Right bezels
-        if (x < minX) {
+        if (!pouredOut && x < minX) {
             val speed = abs(vx)
             x = minX
             vx = abs(vx) * restitution
@@ -116,7 +154,7 @@ class CoinPhysicsEngine {
             if (speed >= minClinkSpeedPx) {
                 impacts += ImpactEvent(Wall.LEFT, speed)
             }
-        } else if (x > maxX) {
+        } else if (!pouredOut && x > maxX) {
             val speed = abs(vx)
             x = maxX
             vx = -abs(vx) * restitution
@@ -127,7 +165,7 @@ class CoinPhysicsEngine {
         }
 
         // Top bezel
-        if (y < minY) {
+        if (!pouredOut && y < minY) {
             val speed = abs(vy)
             y = minY
             vy = abs(vy) * restitution
@@ -136,18 +174,19 @@ class CoinPhysicsEngine {
             }
         }
 
-        // Bottom bezel + steep pour-out detection
-        var pouredOut = false
+        // Bottom bezel + natural steep pour-out detection
         val atBottomEdge = y >= maxY - 2f
-        val steepDownTilt = accelY >= 8.2f // Phone tilted ~57+ degrees upright/vertical downward
+        val steepDownTilt = accelY >= slipAccelThreshold
 
-        if (allowPourOut && atBottomEdge && steepDownTilt) {
+        if (!pouredOut && allowPourOut && atBottomEdge && steepDownTilt) {
             bottomPourChargeSec += dt
-            if (bottomPourChargeSec >= 0.42f || (vy > 950f && accelY >= 7.2f)) {
+            // Release quickly once angled past the slip-off threshold or carrying downward momentum
+            if (bottomPourChargeSec >= 0.16f || (vy > 700f && accelY >= slipAccelThreshold * 0.85f)) {
                 pouredOut = true
+                exitWall = Wall.BOTTOM
             }
-        } else {
-            bottomPourChargeSec = (bottomPourChargeSec - dt * 2f).coerceAtLeast(0f)
+        } else if (!pouredOut) {
+            bottomPourChargeSec = (bottomPourChargeSec - dt * 2.5f).coerceAtLeast(0f)
         }
 
         if (!pouredOut && y > maxY) {
@@ -159,7 +198,7 @@ class CoinPhysicsEngine {
             }
         }
 
-        return StepResult(impacts = impacts, pouredOutBottom = pouredOut)
+        return StepResult(impacts = impacts, pouredOutBottom = pouredOut, exitWall = exitWall)
     }
 
     fun applyImpulse(impulseVx: Float, impulseVy: Float, spinDegPerSec: Float = 0f) {

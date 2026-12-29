@@ -68,13 +68,13 @@ class CalibrationOverlayDialog(
         }
 
         val header = TextView(context).apply {
-            text = "Magician Setup • Silver Eagle Calibration"
+            text = "Magician Setup • Silver Eagle Physics"
             textSize = 17f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(4))
         }
         val sub = TextView(context).apply {
-            text = "Lay your real Silver Eagle on the coin above and match the glowing rim."
+            text = "Locked to standard 40.6 mm Silver Eagle. Dial in gravity, sideways response, and slip-off angle."
             textSize = 12.5f
             setTextColor(Color.argb(195, 195, 210, 230))
             setPadding(0, 0, 0, dp(10))
@@ -92,30 +92,81 @@ class CalibrationOverlayDialog(
             orientation = LinearLayout.VERTICAL
         }
 
-        // 1. Coin physical diameter slider (24.0 mm to 56.0 mm, default 40.6 mm)
-        val diameterLabel = TextView(context).apply {
-            text = formatDiameter(settings.coinDiameterMm)
-            textSize = 14f
+        // 1. Gravity Weight (0.40x to 4.00x, default 1.80x = heavy realistic silver fall)
+        content.addView(sectionTitle("Gravity & Tilt Physics"))
+        val gravityLabel = TextView(context).apply {
+            text = formatGravity(settings.gravityWeight)
+            textSize = 13.5f
             setTextColor(Color.argb(255, 130, 225, 255))
             setPadding(0, dp(4), 0, dp(4))
         }
-        val diameterSeek = SeekBar(context).apply {
-            max = 320 // 24.0..56.0 in 0.1 mm increments
-            progress = ((settings.coinDiameterMm - 24.0f) * 10f).toInt().coerceIn(0, 320)
+        val gravitySeek = SeekBar(context).apply {
+            max = 360 // 0.40 .. 4.00 in 0.01 steps
+            progress = ((settings.gravityWeight - 0.4f) * 100f).toInt().coerceIn(0, 360)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val mm = 24.0f + progress / 10f
-                    settings.coinDiameterMm = mm
-                    diameterLabel.text = formatDiameter(mm)
-                    onDiameterPreview(mm)
+                    val g = 0.4f + progress / 100f
+                    settings.gravityWeight = g
+                    gravityLabel.text = formatGravity(g)
+                    onSettingsApplied()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
             })
         }
-        content.addView(diameterLabel)
-        content.addView(diameterSeek)
+        content.addView(gravityLabel)
+        content.addView(gravitySeek)
+
+        // 2. Sideways Tilt Sensitivity (0.30x to 3.00x, default 1.35x)
+        val sideLabel = TextView(context).apply {
+            text = formatSideways(settings.sidewaysSensitivity)
+            textSize = 13.5f
+            setTextColor(Color.argb(235, 220, 230, 242))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val sideSeek = SeekBar(context).apply {
+            max = 270 // 0.30 .. 3.00 in 0.01 steps
+            progress = ((settings.sidewaysSensitivity - 0.3f) * 100f).toInt().coerceIn(0, 270)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val s = 0.3f + progress / 100f
+                    settings.sidewaysSensitivity = s
+                    sideLabel.text = formatSideways(s)
+                    onSettingsApplied()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        content.addView(sideLabel)
+        content.addView(sideSeek)
+
+        // 3. Slip-Off Angle (22° to 72°, default 40°)
+        val slipLabel = TextView(context).apply {
+            text = formatSlipAngle(settings.slipOffAngleDeg)
+            textSize = 13.5f
+            setTextColor(Color.argb(235, 220, 230, 242))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val slipSeek = SeekBar(context).apply {
+            max = 50 // 22° .. 72° in 1° steps
+            progress = (settings.slipOffAngleDeg - 22f).toInt().coerceIn(0, 50)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val deg = 22f + progress
+                    settings.slipOffAngleDeg = deg
+                    slipLabel.text = formatSlipAngle(deg)
+                    onSettingsApplied()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        content.addView(slipLabel)
+        content.addView(slipSeek)
 
         // 2. Entry Trigger Mode
         content.addView(sectionTitle("Entry Trigger (Vanish → Screen)"))
@@ -180,32 +231,7 @@ class CalibrationOverlayDialog(
             onSettingsApplied()
         })
 
-        // 5. Tilt sensitivity
-        val tiltLabel = TextView(context).apply {
-            text = String.format(Locale.US, "Tilt Slide Sensitivity: %.2fx", settings.tiltSensitivity)
-            textSize = 13f
-            setTextColor(Color.argb(230, 220, 230, 242))
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val tiltSeek = SeekBar(context).apply {
-            max = 210 // 0.40 .. 2.50
-            progress = ((settings.tiltSensitivity - 0.4f) * 100f).toInt().coerceIn(0, 210)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val sens = 0.4f + progress / 100f
-                    settings.tiltSensitivity = sens
-                    tiltLabel.text = String.format(Locale.US, "Tilt Slide Sensitivity: %.2fx", sens)
-                    onSettingsApplied()
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        content.addView(tiltLabel)
-        content.addView(tiltSeek)
-
-        // 6. Phase 2 Preview: 15-Trick Slot Architecture
+        // 5. Phase 2 Preview: 15-Trick Slot Architecture
         content.addView(sectionTitle("15-Trick Roster (Phase 2 Ready)"))
         val slotListText = TrickRegistry.defaultSlots.joinToString("\n") { slot ->
             val status = if (slot.implemented) "● ACTIVE" else "○ planned"
@@ -262,6 +288,12 @@ class CalibrationOverlayDialog(
             setOnCheckedChangeListener { _, isChecked -> onChange(isChecked) }
         }
 
-    private fun formatDiameter(mm: Float): String =
-        String.format(Locale.US, "Coin Diameter: %.1f mm (Silver Eagle = 40.6 mm)", mm)
+    private fun formatGravity(weight: Float): String =
+        String.format(Locale.US, "Gravity Weight: %.2fx (Higher = heavier, faster fall)", weight)
+
+    private fun formatSideways(sens: Float): String =
+        String.format(Locale.US, "Sideways Tilt Sensitivity: %.2fx", sens)
+
+    private fun formatSlipAngle(deg: Float): String =
+        String.format(Locale.US, "Edge Slip-Off Angle: %.0f° (Lower = slips off easier)", deg)
 }

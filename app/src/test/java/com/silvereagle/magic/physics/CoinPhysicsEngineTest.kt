@@ -56,4 +56,49 @@ class CoinPhysicsEngineTest {
 
         assertTrue("Expected coin to pour out bottom edge on sustained steep vertical tilt", pouredOut)
     }
+
+    @Test
+    fun higherSidewaysSensitivityAcceleratesFasterAndSlipsOffSideEdge() {
+        val heavy = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 500f, centerY = 1000f)
+        }
+        val light = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 500f, centerY = 1000f)
+        }
+
+        heavy.step(dtSeconds = 0.04f, accelX = 5.0f, accelY = 0f, tiltSensitivity = 2.2f, allowPourOut = true, sidewaysSensitivity = 2.0f)
+        light.step(dtSeconds = 0.04f, accelX = 5.0f, accelY = 0f, tiltSensitivity = 0.8f, allowPourOut = true, sidewaysSensitivity = 0.8f)
+        assertTrue("Heavier gravity + sideways sensitivity should move coin significantly faster", heavy.vx > light.vx * 3f)
+
+        val edge = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 880f, centerY = 1000f, initialVx = 200f, initialVy = 0f)
+        }
+        var exitedRight = false
+        repeat(15) {
+            val res = edge.step(
+                dtSeconds = 0.03f,
+                accelX = 7.5f,
+                accelY = 0f,
+                tiltSensitivity = 1.8f,
+                allowPourOut = true,
+                sidewaysSensitivity = 1.35f,
+                slipOffAngleDeg = 40f,
+                allowSideSlip = true
+            )
+            if (res.pouredOutBottom && res.exitWall == CoinPhysicsEngine.Wall.RIGHT) {
+                exitedRight = true
+                return@repeat
+            }
+        }
+        assertTrue("Expected steep sideways tilt to slip coin off the right edge", exitedRight)
+    }
 }

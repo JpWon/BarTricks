@@ -67,7 +67,22 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_HAPTICS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_HAPTICS_ENABLED, value).apply()
 
-    /** Gravity multiplier: 1.0 = natural glass feel, higher = snappier slide */
+    /** Gravity multiplier: 1.0 = baseline, higher = heavier / faster natural fall on glass */
+    var gravityWeight: Float
+        get() = prefs.getFloat(KEY_GRAVITY_WEIGHT, 1.80f)
+        set(value) = prefs.edit().putFloat(KEY_GRAVITY_WEIGHT, value.coerceIn(0.4f, 4.0f)).apply()
+
+    /** Independent sideways (left/right) tilt sensitivity multiplier */
+    var sidewaysSensitivity: Float
+        get() = prefs.getFloat(KEY_SIDEWAYS_SENSITIVITY, 1.35f)
+        set(value) = prefs.edit().putFloat(KEY_SIDEWAYS_SENSITIVITY, value.coerceIn(0.3f, 3.0f)).apply()
+
+    /** Tilt angle (degrees from flat) at which the coin naturally slips off the phone edge */
+    var slipOffAngleDeg: Float
+        get() = prefs.getFloat(KEY_SLIP_OFF_ANGLE_DEG, 40f)
+        set(value) = prefs.edit().putFloat(KEY_SLIP_OFF_ANGLE_DEG, value.coerceIn(22f, 72f)).apply()
+
+    /** Legacy overall tilt multiplier kept for compatibility */
     var tiltSensitivity: Float
         get() = prefs.getFloat(KEY_TILT_SENSITIVITY, 1.15f)
         set(value) = prefs.edit().putFloat(KEY_TILT_SENSITIVITY, value.coerceIn(0.4f, 2.5f)).apply()
@@ -115,6 +130,9 @@ class AppSettings(context: Context) {
         private const val KEY_SOUND_ENABLED = "sound_enabled"
         private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         private const val KEY_TILT_SENSITIVITY = "tilt_sensitivity"
+        private const val KEY_GRAVITY_WEIGHT = "gravity_weight"
+        private const val KEY_SIDEWAYS_SENSITIVITY = "sideways_sensitivity"
+        private const val KEY_SLIP_OFF_ANGLE_DEG = "slip_off_angle_deg"
         private const val KEY_ENTRY_DELAY_MS = "entry_delay_ms"
         private const val KEY_VOLUME_ARMED = "volume_always_armed"
         private const val KEY_ACTIVE_TRICK = "active_trick_slot"

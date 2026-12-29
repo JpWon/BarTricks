@@ -152,7 +152,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         }
         soundEngine.enabled = settings.soundEnabled
         hapticEngine.enabled = settings.hapticsEnabled
-        updateCoinRadiusFromMm(settings.coinDiameterMm)
+        updateCoinRadiusFromMm(AppSettings.DEFAULT_SILVER_EAGLE_MM)
         invalidate()
     }
 
@@ -161,7 +161,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         if (active) {
             showFirstLaunchHint = false
             settings.hasCompletedFirstLaunch = true
-            updateCoinRadiusFromMm(settings.coinDiameterMm)
+            updateCoinRadiusFromMm(AppSettings.DEFAULT_SILVER_EAGLE_MM)
             if (width > 0 && height > 0) {
                 physics.spawnAt(width * 0.5f, height * 0.42f)
             }
@@ -278,7 +278,7 @@ class SilverEagleCanvasView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         physics.stageWidth = w.toFloat()
         physics.stageHeight = h.toFloat()
-        updateCoinRadiusFromMm(settings.coinDiameterMm)
+        updateCoinRadiusFromMm(AppSettings.DEFAULT_SILVER_EAGLE_MM)
         if (calibrationPreviewActive) {
             physics.spawnAt(w * 0.5f, h * 0.42f)
         }
@@ -478,11 +478,18 @@ class SilverEagleCanvasView @JvmOverloads constructor(
                         dtSeconds = dt,
                         accelX = gravityX,
                         accelY = gravityY,
-                        tiltSensitivity = settings.tiltSensitivity,
-                        allowPourOut = allowPour
+                        tiltSensitivity = settings.gravityWeight,
+                        allowPourOut = allowPour,
+                        sidewaysSensitivity = settings.sidewaysSensitivity,
+                        slipOffAngleDeg = settings.slipOffAngleDeg,
+                        allowSideSlip = allowPour
                     )
                     if (stepResult.pouredOutBottom) {
-                        triggerExit(physics.vx * 0.5f, 1550f)
+                        when (stepResult.exitWall) {
+                            CoinPhysicsEngine.Wall.LEFT -> triggerExit(-max(abs(physics.vx), 1350f), physics.vy * 0.4f)
+                            CoinPhysicsEngine.Wall.RIGHT -> triggerExit(max(abs(physics.vx), 1350f), physics.vy * 0.4f)
+                            else -> triggerExit(physics.vx * 0.5f, max(physics.vy, 1650f))
+                        }
                     } else if (stepResult.impacts.isNotEmpty()) {
                         val strongest = stepResult.impacts.maxOf { it.impactSpeedPxPerSec }
                         val nowMs = SystemClock.uptimeMillis()
@@ -519,16 +526,19 @@ class SilverEagleCanvasView @JvmOverloads constructor(
             }
 
             TrickStage.EXITING -> {
-                exitProgress = (exitProgress + dt * 3.2f).coerceAtMost(1f)
+                exitProgress = (exitProgress + dt * 3.4f).coerceAtMost(1f)
                 physics.x += exitVelX * dt
                 physics.y += exitVelY * dt
-                exitVelY += 2600f * dt // gravity pulls coin out of the phone
+                exitVelY += (2400f * settings.gravityWeight.coerceIn(0.6f, 2.5f)) * dt
 
                 val alpha = ((1f - exitProgress) * 255f).toInt().coerceIn(0, 255)
                 val scale = (1f - exitProgress * 0.14f).coerceAtLeast(0.8f)
                 drawCoin(canvas, scale = scale, alpha = alpha)
 
-                if (exitProgress >= 1f || physics.y - physics.radius > height + 80f) {
+                val offscreen = physics.y - physics.radius > height + 80f ||
+                    physics.x + physics.radius < -80f ||
+                    physics.x - physics.radius > width + 80f
+                if (exitProgress >= 1f || offscreen) {
                     stage = TrickStage.ARMED
                     rippleProgress = 1f
                     invalidate()
