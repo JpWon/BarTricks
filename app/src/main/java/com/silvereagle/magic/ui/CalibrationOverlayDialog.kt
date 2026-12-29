@@ -226,10 +226,35 @@ class CalibrationOverlayDialog(
             settings.hapticsEnabled = it
             onSettingsApplied()
         })
-        content.addView(makeSwitch("Volume Down Stealth Trigger Always Armed", settings.volumeTriggerAlwaysArmed) {
+        content.addView(makeSwitch("Volume Stealth Triggers Always Armed (Down = Instant, Up = Delayed)", settings.volumeTriggerAlwaysArmed) {
             settings.volumeTriggerAlwaysArmed = it
             onSettingsApplied()
         })
+
+        // Volume Up delayed appear/vanish timer (1.0s to 15.0s in 0.5s steps, default 5.0s)
+        val volUpDelayLabel = TextView(context).apply {
+            text = formatVolumeUpDelay(settings.volumeUpDelayMs)
+            textSize = 13.5f
+            setTextColor(Color.argb(235, 220, 230, 242))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val volUpDelaySeek = SeekBar(context).apply {
+            max = 28 // 1.0s .. 15.0s in 0.5s steps
+            progress = ((settings.volumeUpDelayMs - 1000) / 500).coerceIn(0, 28)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val delayMs = 1000 + progress * 500
+                    settings.volumeUpDelayMs = delayMs
+                    volUpDelayLabel.text = formatVolumeUpDelay(delayMs)
+                    onSettingsApplied()
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        content.addView(volUpDelayLabel)
+        content.addView(volUpDelaySeek)
 
         // 5. Phase 2 Preview: 15-Trick Slot Architecture
         content.addView(sectionTitle("15-Trick Roster (Phase 2 Ready)"))
@@ -296,4 +321,7 @@ class CalibrationOverlayDialog(
 
     private fun formatSlipAngle(deg: Float): String =
         String.format(Locale.US, "Edge Slip-Off Angle: %.0f° (Lower = slips off easier)", deg)
+
+    private fun formatVolumeUpDelay(delayMs: Int): String =
+        String.format(Locale.US, "Volume Up Appear/Vanish Delay: %.1fs", delayMs / 1000f)
 }

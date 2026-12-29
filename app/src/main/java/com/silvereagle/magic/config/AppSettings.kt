@@ -17,7 +17,7 @@ enum class EntryTriggerMode(val id: String, val label: String, val summary: Stri
     VOLUME_STEALTH(
         "volume_stealth",
         "Volume Key Only (Stealth)",
-        "Press Volume Down with your holding thumb to silently summon the coin; screen touches won't trigger entry."
+        "Press Volume Down for instant summon/exit, or Volume Up for a 5-second delayed appear/vanish; screen touches won't trigger entry."
     );
 
     companion object {
@@ -92,10 +92,15 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_ENTRY_DELAY_MS, 90)
         set(value) = prefs.edit().putInt(KEY_ENTRY_DELAY_MS, value.coerceIn(0, 600)).apply()
 
-    /** Allow Volume Down stealth summon even when another entry mode is active */
+    /** Allow Volume stealth triggers even when another entry mode is active */
     var volumeTriggerAlwaysArmed: Boolean
         get() = prefs.getBoolean(KEY_VOLUME_ARMED, true)
         set(value) = prefs.edit().putBoolean(KEY_VOLUME_ARMED, value).apply()
+
+    /** Delay (ms) before Volume Up appears or vanishes the coin (default 5000 ms = 5 seconds) */
+    var volumeUpDelayMs: Int
+        get() = prefs.getInt(KEY_VOLUME_UP_DELAY_MS, DEFAULT_VOLUME_UP_DELAY_MS)
+        set(value) = prefs.edit().putInt(KEY_VOLUME_UP_DELAY_MS, value.coerceIn(1000, 15000)).apply()
 
     /** Active trick slot (1..15) for future multi-trick expansion */
     var activeTrickSlot: Int
@@ -122,6 +127,7 @@ class AppSettings(context: Context) {
     companion object {
         const val PREFS_NAME = "silver_eagle_magic_prefs"
         const val DEFAULT_SILVER_EAGLE_MM = 40.6f
+        const val DEFAULT_VOLUME_UP_DELAY_MS = 5000
 
         private const val KEY_DIAMETER_MM = "coin_diameter_mm"
         private const val KEY_START_HEADS = "start_heads_up"
@@ -135,6 +141,7 @@ class AppSettings(context: Context) {
         private const val KEY_SLIP_OFF_ANGLE_DEG = "slip_off_angle_deg"
         private const val KEY_ENTRY_DELAY_MS = "entry_delay_ms"
         private const val KEY_VOLUME_ARMED = "volume_always_armed"
+        private const val KEY_VOLUME_UP_DELAY_MS = "volume_up_delay_ms"
         private const val KEY_ACTIVE_TRICK = "active_trick_slot"
         private const val KEY_PURE_BLACK_SCREEN = "pure_black_screen"
         private const val KEY_FIRST_LAUNCH_DONE = "first_launch_done"
