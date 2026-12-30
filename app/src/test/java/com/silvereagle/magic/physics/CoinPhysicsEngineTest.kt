@@ -2,6 +2,7 @@ package com.silvereagle.magic.physics
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,98 +21,158 @@ class CoinPhysicsEngineTest {
     }
 
     @Test
-    fun coinBouncesOffOffCenterWallsAsPhysicalBarrier() {
+    fun tiltingSidewaysAlwaysBouncesOffLeftAndRightEvenAtVerticalMiddle() {
         val engine = CoinPhysicsEngine().apply {
             stageWidth = 1000f
             stageHeight = 2000f
             radius = 120f
-            // Upper-left edge (well above vertical midpoint y = 1000)
-            spawnAt(centerX = 140f, centerY = 450f, initialVx = 0f, initialVy = 0f)
+            // Exact Left-Middle (y = 1000) under maximum 90-degree sideways tilt
+            spawnAt(centerX = 140f, centerY = 1000f)
         }
         advancePastSpawnGrace(engine)
         engine.vx = -900f
 
-        val result = engine.step(
-            dtSeconds = 0.04f,
-            accelX = -8.5f,
-            accelY = 0f,
-            tiltSensitivity = 1.8f,
-            allowPourOut = true
-        )
-
-        assertEquals(120f, engine.x, 0.01f)
-        assertTrue("Expected left wall bounce impact", result.impacts.any { it.wall == CoinPhysicsEngine.Wall.LEFT })
-        assertTrue("Expected velocity reversal after left bounce", engine.vx > 0f)
-        assertFalse("Off-center border must never allow exit", result.pouredOutBottom)
+        var sawBounce = false
+        repeat(25) {
+            val res = engine.step(
+                dtSeconds = 0.03f,
+                accelX = -9.8f,
+                accelY = 0f,
+                tiltSensitivity = 1.8f,
+                allowPourOut = true,
+                sidewaysSensitivity = 1.5f
+            )
+            assertFalse("Sideways tilting must NEVER exit through left/right border", res.pouredOutBottom)
+            if (res.impacts.any { it.wall == CoinPhysicsEngine.Wall.LEFT }) {
+                sawBounce = true
+            }
+        }
+        assertTrue("Expected solid bounce impact on left wall", sawBounce)
     }
 
     @Test
-    fun offCenterBottomAndTopWallsNeverExitEvenUnderSteepTilt() {
+    fun normalVerticalTiltAtBottomCenterBouncesWithoutExiting() {
         val engine = CoinPhysicsEngine().apply {
             stageWidth = 1000f
             stageHeight = 2000f
             radius = 120f
-            // Off-center toward right corner (center is x = 500)
-            spawnAt(centerX = 820f, centerY = 1860f)
+            spawnAt(centerX = 500f, centerY = 1850f)
         }
         advancePastSpawnGrace(engine)
 
-        repeat(20) {
+        // ~50° tilt (sin(50°) * 9.81 ≈ 7.5 m/s²) — well below near-vertical threshold
+        repeat(30) {
             val res = engine.step(
                 dtSeconds = 0.03f,
                 accelX = 0f,
-                accelY = 9.4f,
+                accelY = 7.5f,
                 tiltSensitivity = 1.8f,
                 allowPourOut = true
             )
-            assertFalse("Off-center bottom edge must bounce solidly", res.pouredOutBottom)
+            assertFalse("Normal tilt below near-vertical must bounce and stay inside screen", res.pouredOutBottom)
         }
     }
 
     @Test
-    fun allFourExactCenterMidpointsAllowCleanExit() {
-        fun assertCenterGateExits(
-            startX: Float,
-            startY: Float,
-            accelX: Float,
-            accelY: Float,
-            expectedWall: CoinPhysicsEngine.Wall
-        ) {
-            val engine = CoinPhysicsEngine().apply {
-                stageWidth = 1000f
-                stageHeight = 2000f
-                radius = 120f
-                spawnAt(centerX = startX, centerY = startY)
+    fun nearVerticalTiltDropsOutAtBottomCenterAndTopCenterOnly() {
+        // 1. Bottom-Center near vertical upright -> exits BOTTOM
+        val bottomEngine = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 500f, centerY = 1860f)
+        }
+        advancePastSpawnGrace(bottomEngine)
+        var bottomExit: CoinPhysicsEngine.Wall? = null
+        repeat(25) {
+            val res = bottomEngine.step(
+                dtSeconds = 0.03f,
+                accelX = 0.2f,
+                accelY = 9.5f,
+                tiltSensitivity = 1.8f,
+                allowPourOut = true
+            )
+            if (res.pouredOutBottom) {
+                bottomExit = res.exitWall
+                return@repeat
             }
-            advancePastSpawnGrace(engine)
+        }
+        assertEquals(CoinPhysicsEngine.Wall.BOTTOM, bottomExit)
 
-            var exitedWall: CoinPhysicsEngine.Wall? = null
-            repeat(25) {
-                val res = engine.step(
-                    dtSeconds = 0.03f,
-                    accelX = accelX,
-                    accelY = accelY,
-                    tiltSensitivity = 1.8f,
-                    allowPourOut = true,
-                    sidewaysSensitivity = 1.35f,
-                    allowSideSlip = true
-                )
-                if (res.pouredOutBottom) {
-                    exitedWall = res.exitWall
-                    return@repeat
-                }
+        // 2. Top-Center near vertical upside-down -> exits TOP
+        val topEngine = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 500f, centerY = 140f)
+        }
+        advancePastSpawnGrace(topEngine)
+        var topExit: CoinPhysicsEngine.Wall? = null
+        repeat(25) {
+            val res = topEngine.step(
+                dtSeconds = 0.03f,
+                accelX = -0.2f,
+                accelY = -9.5f,
+                tiltSensitivity = 1.8f,
+                allowPourOut = true
+            )
+            if (res.pouredOutBottom) {
+                topExit = res.exitWall
+                return@repeat
             }
-            assertEquals("Expected clean exit through $expectedWall center gate", expectedWall, exitedWall)
+        }
+        assertEquals(CoinPhysicsEngine.Wall.TOP, topExit)
+
+        // 3. Off-center bottom even at near vertical -> stays trapped
+        val offCenterEngine = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
+            spawnAt(centerX = 820f, centerY = 1860f)
+        }
+        advancePastSpawnGrace(offCenterEngine)
+        repeat(25) {
+            val res = offCenterEngine.step(
+                dtSeconds = 0.03f,
+                accelX = 0f,
+                accelY = 9.6f,
+                tiltSensitivity = 1.8f,
+                allowPourOut = true
+            )
+            assertFalse("Off-center bottom must bounce even at near-vertical", res.pouredOutBottom)
+        }
+    }
+
+    @Test
+    fun leftAndRightMiddlePullOutOnlyWorksWhenPhoneIsFlatAndStationary() {
+        val engine = CoinPhysicsEngine().apply {
+            stageWidth = 1000f
+            stageHeight = 2000f
+            radius = 120f
         }
 
-        // Top-Center
-        assertCenterGateExits(startX = 500f, startY = 150f, accelX = 0f, accelY = -6.0f, expectedWall = CoinPhysicsEngine.Wall.TOP)
-        // Bottom-Center
-        assertCenterGateExits(startX = 500f, startY = 1850f, accelX = 0f, accelY = 6.0f, expectedWall = CoinPhysicsEngine.Wall.BOTTOM)
-        // Left-Middle
-        assertCenterGateExits(startX = 150f, startY = 1000f, accelX = -6.0f, accelY = 0f, expectedWall = CoinPhysicsEngine.Wall.LEFT)
-        // Right-Middle
-        assertCenterGateExits(startX = 850f, startY = 1000f, accelX = 6.0f, accelY = 0f, expectedWall = CoinPhysicsEngine.Wall.RIGHT)
+        // Flat phone + Left-Middle pull -> exits LEFT
+        assertEquals(
+            CoinPhysicsEngine.Wall.LEFT,
+            engine.evaluateFlatSidePullExit(posX = 60f, posY = 1000f, accelX = 0.4f, accelY = -0.3f)
+        )
+        // Flat phone + Right-Middle pull -> exits RIGHT
+        assertEquals(
+            CoinPhysicsEngine.Wall.RIGHT,
+            engine.evaluateFlatSidePullExit(posX = 940f, posY = 1000f, accelX = -0.5f, accelY = 0.4f)
+        )
+        // Tilted phone on X axis -> side pull blocked
+        assertNull(
+            engine.evaluateFlatSidePullExit(posX = 60f, posY = 1000f, accelX = -4.0f, accelY = 0f)
+        )
+        // Tilted phone on Y axis -> side pull blocked
+        assertNull(
+            engine.evaluateFlatSidePullExit(posX = 940f, posY = 1000f, accelX = 0f, accelY = 4.0f)
+        )
+        // Flat phone but off-middle (upper side) -> side pull blocked
+        assertNull(
+            engine.evaluateFlatSidePullExit(posX = 60f, posY = 400f, accelX = 0f, accelY = 0f)
+        )
     }
 
     @Test
